@@ -1,90 +1,88 @@
-"""Streamlit demo: estimate NMOS threshold voltage from an ID-VGS curve."""
+"""Flask app: estimate NMOS threshold voltage from an ID-VGS transfer curve."""
 import importlib.util
+import io
+import math
 from pathlib import Path
 
 import joblib
-import matplotlib.pyplot as plt
 import pandas as pd
-import streamlit as st
+from flask import Flask, jsonify, request, send_from_directory
 
 ROOT = Path(__file__).resolve().parent
-st.set_page_config(page_title="MOSFET Vth predictor", layout="wide")
+
+spec = importlib.util.spec_from_file_location("features", ROOT / "python" / "04_feature_extraction.py")
+features = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(features)
+
+model = joblib.load(ROOT / "models" / "best_model.pkl")
+model.set_params(model__n_jobs=1)  # one core is enough for a single prediction
+
+# Ranges covered by the training simulations
+RANGES = {"w": (2, 50), "l": (0.5, 5), "vds": (0.5, 2.5), "temp": (-20, 125)}
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 1 MB
 
 
-@st.cache_resource
-def load():
-    spec = importlib.util.spec_from_file_location("fx", ROOT / "python" / "04_feature_extraction.py")
-    fx = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fx)
-    return fx.extract_features_from_curve, joblib.load(ROOT / "models" / "best_model.pkl")
+@app.get("/")
+def home():
+    return send_from_directory(ROOT / "static", "index.html")
 
 
-extract, model = load()
-samples = pd.read_csv(ROOT / "samples" / "conditions.csv").set_index("name")
+@app.get("/api/samples")
+def samples():
+    table = pd.read_csv(ROOT / "samples" / "conditions.csv")
+    return jsonify([
+        {
+            "name": row["name"],
+            "w": float(row["W"]), "l": float(row["L"]),
+            "vds": float(row["VDS"]), "temp": float(row["TEMP"]),
+            "csv": (ROOT / "samples" / f"{row['name']}.csv").read_text(),
+        }
+        for _, row in table.iterrows()
+    ])
 
-st.title("MOSFET threshold voltage predictor")
-st.write("A Random Forest estimates Vth from an NMOS transfer curve (ID vs VGS).")
-st.caption("Trained on ngspice Level-1 simulations. Not validated for real devices.")
 
-with st.sidebar:
-    source = st.radio("Curve", ["Sample from the test set", "Upload a CSV"])
-    if source == "Upload a CSV":
-        file = st.file_uploader("CSV with two columns: VGS (V), ID (A)", type="csv")
-        defaults = dict(W=10.0, L=1.0, VDS=1.0, TEMP=27.0)
-        key = "upload"
-    else:
-        key = st.selectbox("Sample device", samples.index)
-        file = ROOT / "samples" / f"{key}.csv"
-        defaults = samples.loc[key].to_dict()
-    w = st.number_input("Width W (µm)", 0.1, 1000.0, float(defaults["W"]), format="%.4f", key=f"w{key}")
-    l = st.number_input("Length L (µm)", 0.1, 100.0, float(defaults["L"]), key=f"l{key}")
-    vds = st.number_input("VDS (V)", 0.0, 10.0, float(defaults["VDS"]), format="%.4f", key=f"v{key}")
-    temp = st.number_input("Temperature (°C)", -55.0, 200.0, float(defaults["TEMP"]), key=f"t{key}")
+def error(message):
+    return jsonify(error=message), 400
 
-if file is None:
-    st.info("Upload a transfer curve in the sidebar, or switch to a sample.")
-    st.stop()
 
-try:
-    curve = pd.read_csv(file).iloc[:, :2]
-    curve.columns = ["VGS", "ID"]
-    curve = curve.apply(pd.to_numeric, errors="coerce").dropna().sort_values("VGS")
-    curve = curve.drop_duplicates("VGS")
-except Exception:
-    st.error("Could not read the file. Use a comma-separated CSV with VGS and ID columns.")
-    st.stop()
+@app.post("/api/predict")
+def predict():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error("Send the request as JSON.")
+    try:
+        cond = {key: float(data[key]) for key in RANGES}
+    except (KeyError, TypeError, ValueError):
+        return error("Enter a number for W, L, VDS and temperature.")
+    if not all(math.isfinite(v) for v in cond.values()) or cond["w"] <= 0 or cond["l"] <= 0:
+        return error("W and L must be positive, and all values finite.")
 
-if len(curve) < 20 or curve.VGS.min() > 0.5 or curve.VGS.max() < 2.5:
-    st.error("The curve needs at least 20 points and must cover VGS from 0.5 V to 2.5 V.")
-    st.stop()
+    try:
+        curve = pd.read_csv(io.StringIO(str(data.get("csv", "")))).iloc[:, :2]
+        curve.columns = ["VGS", "ID"]
+        curve = curve.apply(pd.to_numeric, errors="coerce")
+        curve = curve.replace([math.inf, -math.inf], math.nan).dropna()
+        curve = curve.sort_values("VGS").drop_duplicates("VGS")
+    except (ValueError, pd.errors.ParserError):
+        return error("Could not read the file. It needs two comma-separated columns: VGS, ID.")
+    if len(curve) < 20 or curve.VGS.min() > 0.5 or curve.VGS.max() < 2.5:
+        return error("The curve needs at least 20 points and must cover VGS from 0.5 V to 2.5 V.")
 
-ranges = {"W": (w, 2, 50), "L": (l, 0.5, 5), "VDS": (vds, 0.5, 2.5), "Temperature": (temp, -20, 125)}
-outside = [n for n, (x, lo, hi) in ranges.items() if not lo <= x <= hi]
-if outside:
-    st.warning(f"Outside the training range: {', '.join(outside)}. Treat the estimate with caution.")
+    row = pd.Series({"sim_id": "user", "group_id": "user", "W_um": cond["w"], "L_um": cond["l"],
+                     "VDS_V": cond["vds"], "TEMP_C": cond["temp"]})
+    feats = features.extract_features_from_curve(row, curve)
+    predicted = float(model.predict(pd.DataFrame([feats])[list(model.feature_names_in_)])[0])
+    reference = feats["Extracted_Vth"]
 
-meta = pd.Series(dict(sim_id="x", group_id="x", W_um=w, L_um=l, VDS_V=vds, TEMP_C=temp))
-feats = extract(meta, curve)
-pred = float(model.predict(pd.DataFrame([feats])[list(model.feature_names_in_)])[0])
-ref = feats["Extracted_Vth"]
+    return jsonify(
+        predicted=predicted,
+        reference=None if math.isnan(reference) else reference,
+        outside=[k.upper() for k, (lo, hi) in RANGES.items() if not lo <= cond[k] <= hi],
+        curve=curve.values.tolist(),
+    )
 
-a, b, c = st.columns(3)
-a.metric("Predicted Vth", f"{pred:.4f} V")
-b.metric("Constant-current Vth", f"{ref:.4f} V" if pd.notna(ref) else "Not found")
-c.metric("Difference", f"{abs(pred - ref) * 1000:.1f} mV" if pd.notna(ref) else "Not found")
 
-fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
-for ax, scale in zip(axes, ["linear", "log"]):
-    ax.plot(curve.VGS, curve.ID.clip(lower=1e-12), color="#1f4e9c")
-    ax.axvline(pred, color="#c0392b", linestyle="--", label="Predicted Vth")
-    ax.set(xlabel="VGS (V)", ylabel="ID (A)", yscale=scale, title=f"{scale.title()} scale")
-    ax.grid(alpha=0.25)
-axes[0].legend()
-fig.tight_layout()
-st.pyplot(fig)
-
-st.subheader("Model comparison on 60 held-out devices")
-res = pd.read_csv(ROOT / "results" / "model_comparison.csv")
-table = pd.DataFrame({"Model": res.Model, "MAE (mV)": res.MAE * 1000,
-                      "RMSE (mV)": res.RMSE * 1000, "R²": res["R²"]})
-st.dataframe(table.round(3), hide_index=True)
+if __name__ == "__main__":
+    app.run(debug=False)

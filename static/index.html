@@ -1,0 +1,728 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MOSFET ML | Threshold Voltage Predictor</title>
+
+<style>
+:root {
+  --bg: #f5f8fc;
+  --white: #ffffff;
+  --primary: #087e8b;
+  --primary-light: #e7f5f6;
+  --ink: #172b3a;
+  --muted: #708090;
+  --border: #e3eaf0;
+  --green: #16865c;
+  --red: #d04c4c;
+  --shadow: 0 5px 22px rgba(25, 50, 70, .055);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  line-height: 1.5;
+}
+
+header {
+  background: white;
+  border-bottom: 1px solid var(--border);
+  padding: 16px 5%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 750;
+  font-size: 19px;
+}
+
+.logo {
+  background: var(--primary);
+  color: white;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 17px;
+}
+
+.status {
+  color: var(--green);
+  background: #e9f7ef;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+main {
+  max-width: 1120px;
+  margin: auto;
+  padding: 38px 20px;
+}
+
+.heading { margin-bottom: 26px; }
+
+.heading h1 {
+  font-size: clamp(25px, 4vw, 34px);
+  margin: 0 0 8px;
+  letter-spacing: -.7px;
+}
+
+.heading p {
+  color: var(--muted);
+  margin: 0;
+  font-size: 14px;
+}
+
+.panel {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: var(--shadow);
+  margin-bottom: 22px;
+}
+
+.panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.panel-heading h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+.number {
+  background: var(--primary-light);
+  color: var(--primary);
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+label {
+  display: block;
+  font-size: 13px;
+  color: #536574;
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+
+input, select {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fbfcfe;
+  color: var(--ink);
+  font-size: 14px;
+  outline: none;
+  transition: .2s;
+}
+
+input:focus, select:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(8,126,139,.10);
+}
+
+small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.upload {
+  border: 1px dashed #aabdc9;
+  background: #f9fbfd;
+  padding: 12px;
+  border-radius: 9px;
+}
+
+.btn {
+  background: var(--primary);
+  border: none;
+  color: white;
+  padding: 13px 22px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  margin-top: 22px;
+  width: 100%;
+  transition: .2s;
+}
+
+.btn:hover { background: #066b76; }
+
+.btn:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+#msg {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--red);
+}
+
+.results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+  margin-bottom: 22px;
+}
+
+.result-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 19px;
+  box-shadow: var(--shadow);
+}
+
+.result-card span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.result-card output {
+  display: block;
+  font-size: clamp(20px, 3vw, 27px);
+  font-weight: 750;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.highlight {
+  border-top: 3px solid var(--primary);
+}
+
+.chart-wrap {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: white;
+}
+
+svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.chart-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.check input { width: auto; }
+
+.warning {
+  background: #fff8e9;
+  border: 1px solid #f2dfb2;
+  padding: 12px;
+  border-radius: 8px;
+  color: #916318;
+  font-size: 13px;
+  margin-top: 15px;
+}
+
+footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 25px 10px;
+}
+
+@media(max-width:650px) {
+  main { padding: 25px 13px; }
+  .panel { padding: 17px; }
+  .grid, .results { grid-template-columns: 1fr; }
+  header { padding: 13px; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">µ</div>
+    <span>MOSFET ML Predictor</span>
+  </div>
+  <span class="status">● ML ENGINE</span>
+</header>
+
+<main>
+
+<div class="heading">
+  <h1>Threshold Voltage Prediction</h1>
+  <p>Machine learning based NMOS characterization and electrical analysis.</p>
+</div>
+
+<section class="panel">
+  <div class="panel-heading">
+    <span class="number">01</span>
+    <h2>Simulation Configuration</h2>
+  </div>
+
+  <form id="form">
+
+    <div class="grid">
+      <div>
+        <label for="sample">Sample ID</label>
+        <select id="sample"></select>
+      </div>
+
+      <div>
+        <label for="file">Upload I–V Dataset (CSV)</label>
+        <input class="upload" type="file" id="file" accept=".csv">
+        <small>CSV format: VGS, ID</small>
+      </div>
+    </div>
+
+    <div class="panel-heading" style="margin-top:27px">
+      <span class="number">02</span>
+      <h2>Device Parameters</h2>
+    </div>
+
+    <div class="grid">
+
+      <div>
+        <label for="w">Channel Width W (µm)</label>
+        <input id="w" type="number" step="any" required>
+      </div>
+
+      <div>
+        <label for="l">Channel Length L (µm)</label>
+        <input id="l" type="number" step="any" required>
+      </div>
+
+      <div>
+        <label for="vds">Drain Voltage VDS (V)</label>
+        <input id="vds" type="number" step="any" required>
+      </div>
+
+      <div>
+        <label for="temp">Temperature (°C)</label>
+        <input id="temp" type="number" step="any" required>
+      </div>
+
+    </div>
+
+    <button class="btn" id="go" type="submit">
+      ⚡ Predict Threshold Voltage
+    </button>
+
+    <p id="msg" role="alert" aria-live="polite"></p>
+
+  </form>
+</section>
+
+<section id="result" hidden>
+
+  <div class="panel-heading">
+    <span class="number">03</span>
+    <h2>Prediction Results</h2>
+  </div>
+
+  <div class="results">
+
+    <div class="result-card highlight">
+      <span>Predicted Threshold Voltage</span>
+      <output id="pred">--</output>
+    </div>
+
+    <div class="result-card">
+      <span>Constant-Current Reference</span>
+      <output id="ref">--</output>
+    </div>
+
+    <div class="result-card">
+      <span>Absolute Difference</span>
+      <output id="diff">--</output>
+    </div>
+
+  </div>
+
+  <div class="panel">
+
+    <div class="panel-heading">
+      <span class="number">04</span>
+      <h2>Drain Current vs Gate Voltage</h2>
+    </div>
+
+    <div class="chart-wrap">
+      <svg id="chart" viewBox="0 0 700 350"
+           role="img" aria-label="NMOS ID versus VGS graph">
+      </svg>
+    </div>
+
+    <div class="chart-options">
+      <label class="check">
+        <input type="checkbox" id="log">
+        Logarithmic current scale
+      </label>
+
+      <span style="font-size:12px;color:#708090">
+        X-axis: VGS (V) | Y-axis: ID
+      </span>
+    </div>
+
+  </div>
+
+</section>
+
+<div class="warning">
+  <strong>Model limitation:</strong>
+  Predictions are based on an educational ngspice Level-1
+  NMOS simulation dataset. This model has not been validated
+  against measured real-world MOSFET devices.
+</div>
+
+</main>
+
+<footer>
+  MOSFET ML Project | Python · Flask · Scikit-learn · ngspice
+  <br>
+  Educational semiconductor characterization tool
+</footer>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+const keys = ['w', 'l', 'vds', 'temp'];
+
+let samples = [];
+let csv = '';
+let last = null;
+
+function clear() {
+  $('result').hidden = true;
+  $('msg').textContent = '';
+}
+
+function useSample(i) {
+
+  const s = samples[i];
+  if (!s) return;
+
+  csv = s.csv;
+
+  $('file').value = '';
+
+  keys.forEach(k => {
+    $(k).value = s[k];
+  });
+
+  clear();
+}
+
+fetch('/api/samples')
+.then(r => {
+  if (!r.ok) throw new Error('Sample loading failed');
+  return r.json();
+})
+.then(list => {
+
+  if (!Array.isArray(list) || !list.length)
+    throw new Error('No samples available');
+
+  samples = list;
+
+  list.forEach((s, i) => {
+    $('sample').add(
+      new Option(s.name.replaceAll('_', ' '), i)
+    );
+  });
+
+  $('sample').add(new Option('Uploaded CSV', 'file'));
+
+  useSample(0);
+
+})
+.catch(err => {
+  $('msg').textContent = err.message;
+});
+
+$('sample').onchange = e => {
+  if (e.target.value !== 'file')
+    useSample(Number(e.target.value));
+  else {
+    csv = '';
+    $('file').value = '';
+    clear();
+  }
+};
+
+$('file').onchange = async e => {
+
+  const file = e.target.files[0];
+
+  if (!file) return;
+
+  csv = await file.text();
+  $('sample').value = 'file';
+  clear();
+
+};
+
+keys.forEach(k => {
+  $(k).oninput = clear;
+});
+
+$('form').onsubmit = async e => {
+
+  e.preventDefault();
+  clear();
+
+  if (!csv) {
+    $('msg').textContent = 'Please select a sample or upload a CSV file.';
+    return;
+  }
+
+  if (!e.target.reportValidity()) return;
+
+  $('go').disabled = true;
+  $('go').textContent = '⏳ Running prediction...';
+
+  try {
+
+    const body = { csv };
+
+    keys.forEach(k => {
+      body[k] = Number($(k).value);
+    });
+
+    const res = await fetch('/api/predict', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+
+    const data = await res.json();
+
+    if (!res.ok)
+      throw new Error(data.error || 'Prediction failed');
+
+    if (!Number.isFinite(data.predicted))
+      throw new Error('Invalid prediction returned by server');
+
+    last = data;
+
+    $('pred').textContent =
+      data.predicted.toFixed(4) + ' V';
+
+    $('ref').textContent =
+      data.reference === null
+      ? 'Not found'
+      : data.reference.toFixed(4) + ' V';
+
+    $('diff').textContent =
+      data.reference === null
+      ? '—'
+      : (Math.abs(data.predicted - data.reference) * 1000)
+          .toFixed(2) + ' mV';
+
+    if (data.outside?.length) {
+      $('msg').textContent =
+        '⚠ Outside training range: ' +
+        data.outside.join(', ') +
+        '. Interpret prediction cautiously.';
+    }
+
+    $('result').hidden = false;
+    draw();
+
+    $('result').scrollIntoView({
+      behavior: 'smooth',
+      block: 'start'
+    });
+
+  } catch(err) {
+
+    $('msg').textContent =
+      err.message || 'Prediction failed.';
+
+  } finally {
+
+    $('go').disabled = false;
+    $('go').textContent = '⚡ Predict Threshold Voltage';
+
+  }
+
+};
+
+function draw() {
+
+  if (!last || !Array.isArray(last.curve) ||
+      !last.curve.length) return;
+
+  const log = $('log').checked;
+
+  const points = last.curve.filter(p =>
+    Array.isArray(p) &&
+    Number.isFinite(Number(p[0])) &&
+    Number.isFinite(Number(p[1])) &&
+    Number(p[1]) >= 0
+  );
+
+  if (!points.length) return;
+
+  const xs = points.map(p => Number(p[0]));
+
+  const ys = points.map(p =>
+    log
+      ? Math.log10(Math.max(Number(p[1]), 1e-12))
+      : Number(p[1]) * 1000
+  );
+
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  const y0 = Math.min(...ys);
+  const y1 = Math.max(...ys);
+
+  const ymin = y0 === y1 ? y0 - 1 : y0;
+  const ymax = y0 === y1 ? y1 + 1 : y1;
+
+  const x = v => 75 + (v-x0)/(x1-x0 || 1)*570;
+  const y = v => 285 - (v-ymin)/(ymax-ymin)*245;
+
+  let out = '';
+
+  // Horizontal grid and labels
+  for (let i = 0; i <= 5; i++) {
+
+    const val = ymin + (ymax-ymin)*i/5;
+
+    out += `
+      <line x1="75" y1="${y(val)}"
+        x2="645" y2="${y(val)}"
+        stroke="#e8edf2" stroke-width="1"/>
+
+      <text x="65" y="${y(val)+4}"
+        text-anchor="end"
+        fill="#708090" font-size="11">
+        ${val.toFixed(2)}
+      </text>
+    `;
+  }
+
+  // Vertical grid
+  for (let i = 0; i <= 5; i++) {
+
+    const val = x0 + (x1-x0)*i/5;
+
+    out += `
+      <line x1="${x(val)}" y1="40"
+        x2="${x(val)}" y2="285"
+        stroke="#f0f3f6"/>
+
+      <text x="${x(val)}" y="305"
+        text-anchor="middle"
+        fill="#708090" font-size="11">
+        ${val.toFixed(2)}
+      </text>
+    `;
+  }
+
+  // Axes
+  out += `
+    <path d="M75 40 V285 H645"
+      fill="none" stroke="#8193a0" stroke-width="1.5"/>
+  `;
+
+  // ID-VGS curve
+  out += `
+    <polyline
+      fill="none"
+      stroke="#087e8b"
+      stroke-width="3"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      points="${xs.map((v,i) => x(v)+','+y(ys[i])).join(' ')}"
+    />
+  `;
+
+  // Predicted threshold voltage marker
+  if (last.predicted >= x0 && last.predicted <= x1) {
+
+    const px = x(last.predicted);
+
+    out += `
+      <line x1="${px}" y1="40"
+        x2="${px}" y2="285"
+        stroke="#d04c4c"
+        stroke-width="2"
+        stroke-dasharray="6 5"/>
+
+      <text x="${Math.min(px+7, 550)}" y="30"
+        fill="#d04c4c" font-size="12"
+        font-weight="600">
+        Predicted Vth
+      </text>
+    `;
+  }
+
+  out += `
+    <text x="360" y="340"
+      text-anchor="middle"
+      fill="#536574" font-size="13">
+      Gate Voltage VGS (V)
+    </text>
+
+    <text transform="translate(17 165) rotate(-90)"
+      text-anchor="middle"
+      fill="#536574" font-size="13">
+      Drain Current ID (${log ? 'log10(A)' : 'mA'})
+    </text>
+  `;
+
+  $('chart').innerHTML = out;
+
+}
+
+$('log').onchange = draw;
+
+</script>
+
+</body>
+</html>

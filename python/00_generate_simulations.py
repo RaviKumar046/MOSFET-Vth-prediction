@@ -47,7 +47,6 @@ TNOM_C = 27.0
 
 NGSPICE_CANDIDATES = [
     shutil.which("ngspice_con"),
-    r"C:\Users\ravi9\Downloads\ngspice-47_64\Spice64\bin\ngspice_con.exe",
     shutil.which("ngspice"),
 ]
 
